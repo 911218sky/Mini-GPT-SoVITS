@@ -1,10 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """What the V5 sampler prepares for its kernels; running them needs a GPU."""
 
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import Mock
+
 import pytest
 import torch
 
 from mini_gpt_sovits.cuda_kernels.launcher import pack_fragments
+from mini_gpt_sovits.sovits_v5.block_cache import BlockCacheConfig
 from mini_gpt_sovits.sovits_v5.dit import TEXT_CHANNELS
 from mini_gpt_sovits.sovits_v5.dit_embeddings import TextEmbedding
 from mini_gpt_sovits.sovits_v5.sampler import (
@@ -17,6 +22,7 @@ from mini_gpt_sovits.sovits_v5.sampler import (
     QUERY_KEY_VALUE_FP8,
     REDUCE,
     TILE,
+    FlowSampler,
     Shape,
     by_unit,
     embed_text,
@@ -81,3 +87,23 @@ def test_by_unit_puts_the_units_of_a_block_in_order() -> None:
     units = by_unit(fragments, 32)
     assert units.shape == (2, 3, 2, 32, 8)
     torch.testing.assert_close(units[1, 2, 0], fragments[2, 2])
+
+
+@pytest.mark.parametrize(
+    ("warmup_steps", "full_steps", "downsample", "stride"), [(0, 1, 4, 4), (1, 1, 64, 64), (3, 3, 200, TILE)]
+)
+def test_the_block_cache_starts_full_and_samples_every_tile(
+    warmup_steps: int, full_steps: int, downsample: int, stride: int
+) -> None:
+    cache = BlockCacheConfig(mode="f1", threshold=0.05, warmup_steps=warmup_steps, downsample=downsample)
+    sampler: Any = Mock(spec=FlowSampler, cache=cache, max_rows=2)
+    for name in ("entered", "front", "front_added", "middle_added", "hidden", "change", "work_list", "sums"):
+        setattr(sampler, name, name)
+    sampler.compare, sampler.choose, sampler.settle = Mock(), Mock(), Mock()
+    schedule: Any = SimpleNamespace(front_blocks=1)
+    place: Any = SimpleNamespace(capacity=16, row_tiles=9, rows="rows", tiles="tiles")
+    for step in range(5):
+        FlowSampler.run_blocks(sampler, schedule, place, step, 0)
+    assert [call.args[-2] for call in sampler.choose.mock_calls] == [int(step < full_steps) for step in range(5)]
+    assert {call.args[-1] for call in sampler.compare.mock_calls} == {stride}
+    assert {call.args[-1] for call in sampler.settle.mock_calls} == {stride}

@@ -576,9 +576,12 @@ class FlowSampler:
         source = self.entered
         work = place
         front_blocks = schedule.front_blocks
+        # note (XXXXRT666): the buffers still hold what an earlier chunk left, so the first step fills them whatever the setting
+        full_steps = max(1, self.cache.warmup_steps)
         for index in range(BLOCK_COUNT):
             if index == front_blocks > 0:
-                stride = self.cache.downsample
+                # note (XXXXRT666): the kernels take the sampled frames of each tile, and a longer stride would leave none to compare
+                stride = min(self.cache.downsample, TILE)
                 shared = place.tiles, place.rows, place.row_tiles, stride
                 self.compare((place.capacity,), self.entered, self.front, self.front_added, self.change, *shared)
                 self.choose(
@@ -588,7 +591,7 @@ class FlowSampler:
                     self.work_list,
                     self.max_rows,
                     place.row_tiles,
-                    int(step < self.cache.warmup_steps),
+                    int(step < full_steps),
                     self.cache.threshold,
                 )
                 work = Place(place.capacity, place.row_tiles, place.rows, self.work_list)
