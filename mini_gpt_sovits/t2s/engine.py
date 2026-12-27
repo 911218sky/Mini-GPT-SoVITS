@@ -52,6 +52,7 @@ class SentenceJob:
     max_new_tokens: int
     group: object
     holdable: bool
+    streaming: bool
     on_finished: Callable[[SentenceJob], None]
     prompt_length: int = 0
     pool_row: int = -1
@@ -190,8 +191,7 @@ class TextToSemanticEngine:
                 resting = False
                 while self.take_inbox(block=not self.pending and (resting or not self.running and not self.waiting)):
                     self.drop_aborted()
-                    # note (XXXXRT666): sentences finished now would only queue, and decoding them in small batches would take GPU time from the vocoder; rows gather until it catches up
-                    resting = len(self.running) + len(self.waiting) < self.max_rows and self.is_backlogged()
+                    resting = self.should_rest()
                     launched = not resting and self.admit()
                     if self.running and not resting:
                         launched = self.launch_decode() or launched
@@ -204,6 +204,11 @@ class TextToSemanticEngine:
             self.failure = error
             logger.exception("The text-to-semantic engine stopped")
             raise
+
+    def should_rest(self) -> bool:
+        """Sentences finished now would only queue, and decoding them in small batches would take GPU time from the vocoder; rows gather until it catches up, unless a listener waits for one of them."""
+        rows = [*self.running, *self.waiting]
+        return len(rows) < self.max_rows and self.is_backlogged() and not any(row.streaming for row in rows)
 
     def take_inbox(self, *, block: bool) -> bool:
         try:

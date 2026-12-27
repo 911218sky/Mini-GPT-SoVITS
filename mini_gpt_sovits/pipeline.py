@@ -11,6 +11,8 @@ from collections.abc import Iterator, Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
 from functools import partial
+from itertools import groupby
+from operator import attrgetter
 
 import torch
 
@@ -75,6 +77,10 @@ class FrontendWork:
     sink: AudioSink
     request_id: str
     work: Iterator[GPTSoVITSState] | None = None
+
+    @property
+    def shares_encoding(self) -> bool:
+        return self.work is None and not self.request.stream
 
 
 class Pipeline:
@@ -217,7 +223,9 @@ class Pipeline:
                     break
                 else:
                     waiting.append(following)
-            self.prepare_waiting([work for work in waiting if not work.sink.cancelled])
+            # note (XXXXRT666): the texts of later requests would delay the first audio of a stream and the rest of a streamed document
+            for _, group in groupby(waiting, key=attrgetter("shares_encoding")):
+                self.prepare_waiting([work for work in group if not work.sink.cancelled])
             if stopping:
                 break
             else:
@@ -298,6 +306,7 @@ class Pipeline:
                         holdable=(
                             len(sentences) == 1 and not item.request.stream and state.speaker_embedding is not None
                         ),
+                        streaming=item.request.stream,
                         on_finished=partial(self.sentence_finished, job),
                     )
                 )
