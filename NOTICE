@@ -3,7 +3,7 @@ Copyright 2026 The Mini-GPT-SoVITS Authors
 
 This product is a rewrite of the GPT-SoVITS inference code for serving.
 
-GPT-SoVITS (https://github.com/RVC-Boss/GPT-SoVITS), MIT License,
+GPT-SoVITS (https://github.com/bilibili/GPT-SoVITS), MIT License,
 Copyright (c) 2024 RVC-Boss. The model architectures, text frontend
 rules and released checkpoints come from GPT-SoVITS.
 
