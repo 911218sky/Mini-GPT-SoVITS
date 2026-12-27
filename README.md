@@ -82,7 +82,7 @@ On macOS the server processes one request at a time and queues up to two more (`
 mini-gpt-sovits --model XXXXRT/GPT-SoVITS-v2ProPlus --port 8000 --webui
 ```
 
-With `--webui`, the server provides a web interface at `http://127.0.0.1:8000/`, identical on Linux, Windows and macOS. Upload or record a 3–10 second reference and enter its transcript and the text to synthesize; the audio plays while it is generated. Each result records its timing and can be downloaded as WAV. The page communicates only with the server that provides it and stores its settings in the browser.
+With `--webui`, the server provides a web interface at `http://127.0.0.1:8000/`, identical on Linux, Windows and macOS. Upload, record or drop a 3–10 second reference and enter its transcript and the text to synthesize; the audio plays while it is generated and can be paused or moved to any point. Each result shows its timing and seed and can be downloaded as WAV. The page communicates only with the server that provides it and stores its settings in the browser.
 
 ## Custom weights
 

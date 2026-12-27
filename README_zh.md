@@ -82,7 +82,7 @@ curl -s http://127.0.0.1:8000/v1/audio/speech -H 'Content-Type: application/json
 mini-gpt-sovits --model XXXXRT/GPT-SoVITS-v2ProPlus --port 8000 --webui
 ```
 
-启用 `--webui` 后，服务会在 `http://127.0.0.1:8000/` 提供网页界面，Linux、Windows 和 macOS 上功能一致。上传或录制一段 3–10 秒的参考音频，并填写其对应文本与待合成文本，音频将在生成过程中同步播放。每条结果均记录耗时，并支持下载 WAV。网页仅与提供它的服务通信，设置保存在浏览器本地。
+启用 `--webui` 后，服务会在 `http://127.0.0.1:8000/` 提供网页界面，Linux、Windows 和 macOS 上功能一致。上传、录制或拖入一段 3–10 秒的参考音频，并填写其对应文本与待合成文本，音频将在生成过程中同步播放，可随时暂停或拖动进度。每条结果均显示耗时与随机种子，并支持下载 WAV。网页仅与提供它的服务通信，设置保存在浏览器本地。
 
 ## 使用自定义权重
 

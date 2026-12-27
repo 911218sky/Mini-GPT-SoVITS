@@ -6,239 +6,557 @@
 <title>Mini-GPT-SoVITS</title>
 <style>
   :root {
-    --bg: #f6f7f9; --card: #ffffff; --text: #1d2330; --muted: #6b7280; --line: #e3e6eb;
-    --accent: #2f6fed; --accent-text: #ffffff; --warn: #b45309; --error: #c0262d; --ok: #15803d;
+    --bg: #f4f5f7; --card: #ffffff; --field: #f7f8fa; --text: #1c212b; --muted: #636b78; --line: #dfe3e8; --wave: #bcc4cf;
+    --accent: #2a66dd; --accent-text: #ffffff; --warn: #a14d06; --error: #b9252c; --ok: #15803d;
     color-scheme: light dark;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #14161b; --card: #1d2027; --text: #e6e8ec; --muted: #9aa1ad; --line: #2e323b;
-            --accent: #5b8cff; --warn: #f59e0b; --error: #f87171; --ok: #4ade80; }
+    :root { --bg: #131519; --card: #1b1e24; --field: #14171c; --text: #e6e8ec; --muted: #9aa2ae; --line: #2d323b; --wave: #49515e;
+            --accent: #6b9aff; --accent-text: #0e1524; --warn: #f2a33a; --error: #f58080; --ok: #4ade80; }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--text);
-         font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
-  main { max-width: 880px; margin: 0 auto; padding: 24px 16px 48px; }
-  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
-  h1 { font-size: 22px; margin: 0; }
-  .status { font-size: 13px; color: var(--muted); }
-  .status.ok::before { content: "● "; color: var(--ok); }
-  .status.down::before { content: "● "; color: var(--error); }
-  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
-  h2 { font-size: 15px; margin: 0 0 10px; }
-  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
-  textarea, input, select { width: 100%; font: inherit; color: var(--text); background: var(--bg);
+         font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .page { max-width: 1200px; margin: 0 auto; padding: 20px 20px 40px; }
+  header { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 15px; margin: 0; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .form { display: grid; gap: 16px; }
+  .results { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+  .status { font-size: 13px; color: var(--muted); margin-right: auto; }
+  .status::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--line); }
+  .status.ok::before { background: var(--ok); }
+  .status.down { color: var(--error); }
+  .status.down::before { background: var(--error); }
+
+  label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4px; }
+  textarea, input, select { width: 100%; font: inherit; color: var(--text); background: var(--field);
                             border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; }
-  textarea { resize: vertical; }
-  #input { min-height: 140px; }
-  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0 12px; }
-  button { font: inherit; border: 1px solid var(--line); background: var(--bg); color: var(--text);
-           border-radius: 7px; padding: 7px 14px; cursor: pointer; }
-  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; padding: 9px 22px; }
+  textarea { resize: vertical; display: block; }
+  select, input { height: 40px; }
+  #input { min-height: 190px; margin-top: 10px; }
+  button, .button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--text);
+                    border-radius: 7px; padding: 6px 14px; cursor: pointer; white-space: nowrap; }
+  button:hover:not(:disabled) { border-color: var(--muted); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; padding: 8px 24px; }
+  button.link { border: 0; background: none; padding: 0; color: var(--accent); font-size: 13px; }
+  button.link:hover:not(:disabled) { text-decoration: underline; }
   button:disabled { opacity: .5; cursor: default; }
-  button.recording { border-color: var(--error); color: var(--error); }
-  audio { width: 100%; margin-top: 10px; }
+  button.recording { border-color: var(--error); color: var(--error); font-variant-numeric: tabular-nums; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .row { display: flex; gap: 10px 12px; align-items: center; flex-wrap: wrap; }
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 12px; }
   .note { font-size: 13px; color: var(--muted); }
   .note.warn { color: var(--warn); }
-  .note.error { color: var(--error); }
-  details summary { cursor: pointer; font-size: 14px; font-weight: 600; }
+  .note.error { color: var(--error); overflow-wrap: anywhere; }
   .check { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text); font-size: 14px; }
-  .check input { width: auto; }
-  .metrics { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 8px; }
-  .metrics b { color: var(--text); font-variant-numeric: tabular-nums; }
-  .history-item { border-top: 1px solid var(--line); padding: 10px 0; }
-  .history-item:first-child { border-top: 0; }
-  .history-text { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .lang { font-size: 13px; }
-  .lang button { padding: 2px 8px; font-size: 12px; }
+  .check input { width: 16px; height: 16px; accent-color: var(--accent); }
+  details { margin-top: 14px; }
+  summary { cursor: pointer; font-size: 14px; }
+
+  .reference { margin-top: 10px; border: 1px dashed var(--line); border-radius: 8px; padding: 12px; }
+  .reference.loaded { border-style: solid; }
+  .dragging .reference { border-color: var(--accent); border-style: dashed; }
+  .reference .name { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 6px; }
+  .reference .note { margin-bottom: 10px; }
+  .reference .player { margin-bottom: 10px; }
+
+  .player { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .play { flex: none; width: 38px; height: 38px; border-radius: 50%; padding: 0; display: grid; place-items: center;
+          background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .play svg { width: 16px; height: 16px; fill: currentColor; }
+  .wave { flex: 1; min-width: 0; height: 40px; cursor: pointer; touch-action: pan-y; border-radius: 4px; }
+  .time { flex: none; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  .empty { color: var(--muted); font-size: 14px; padding: 36px 0; text-align: center; }
+  .result { border-top: 1px solid var(--line); padding: 14px 0; }
+  .result:first-child { border-top: 0; }
+  .result:last-child { padding-bottom: 0; }
+  .result .text { margin: 0 0 8px; font-size: 14px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+                  overflow: hidden; overflow-wrap: anywhere; }
+  .metrics { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; gap: 2px 16px; }
+  .metrics b { color: var(--text); font-weight: 600; }
+  .metrics .state { color: var(--accent); }
+  .metrics .state.warn { color: var(--warn); }
+
+  @media (max-width: 900px) {
+    .page { padding: 16px 12px 32px; }
+    main { grid-template-columns: minmax(0, 1fr); }
+    .results { position: static; max-height: none; }
+    .results.none { display: none; }
+    .wide { grid-column: 1 / -1; }
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    /* iOS zooms into fields with smaller text. */
+    textarea, input, select { font-size: 16px; }
+  }
+  @media (hover: none) { .shortcut { display: none; } }
 </style>
 </head>
 <body>
-<main>
+<div class="page">
   <header>
-    <div><h1>Mini-GPT-SoVITS</h1><span id="status" class="status"></span></div>
-    <div class="lang"><button id="lang-toggle" type="button"></button></div>
+    <h1>Mini-GPT-SoVITS</h1>
+    <span id="status" class="status"></span>
+    <button id="lang-toggle" type="button"></button>
   </header>
 
-  <section>
-    <h2 data-i18n="voice"></h2>
-    <div class="row">
-      <input id="ref-file" type="file" accept="audio/*" style="flex: 1; min-width: 200px">
-      <button id="record" type="button" data-i18n="record"></button>
-    </div>
-    <audio id="ref-player" controls hidden></audio>
-    <div id="ref-note" class="note" data-i18n="refHint"></div>
-    <label for="ref-text" data-i18n="refText"></label>
-    <textarea id="ref-text" rows="2"></textarea>
-  </section>
+  <main>
+    <div class="form">
+      <section id="voice">
+        <h2 data-i18n="voice"></h2>
+        <div id="reference" class="reference">
+          <div id="ref-name" class="name" hidden></div>
+          <div id="ref-player"></div>
+          <div id="ref-note" class="note"></div>
+          <div class="row">
+            <button id="choose" type="button" data-i18n="choose"></button>
+            <button id="record" type="button" data-i18n="record"></button>
+          </div>
+          <input id="ref-file" type="file" accept="audio/*" hidden>
+        </div>
+        <label for="ref-text" data-i18n="refText"></label>
+        <textarea id="ref-text" rows="2"></textarea>
+      </section>
 
-  <section>
-    <h2 data-i18n="text"></h2>
-    <textarea id="input"></textarea>
-    <div class="grid">
-      <div>
-        <label for="language" data-i18n="language"></label>
-        <select id="language">
-          <option value="Chinese" data-i18n="chinese"></option>
-          <option value="English" data-i18n="english"></option>
-          <option value="Auto" data-i18n="auto"></option>
-        </select>
-      </div>
-      <div>
-        <label for="speed" data-i18n="speed"></label>
-        <input id="speed" type="number" min="0.25" max="4" step="0.05" value="1">
-      </div>
-      <div>
-        <label for="seed" data-i18n="seed"></label>
-        <input id="seed" type="number" min="0" step="1" data-i18n-placeholder="random">
-      </div>
+      <section>
+        <div class="head">
+          <h2><label for="input" data-i18n="text" style="all: unset"></label></h2>
+          <span id="count" class="note"></span>
+        </div>
+        <textarea id="input"></textarea>
+        <div class="grid">
+          <div class="wide">
+            <label for="language" data-i18n="language"></label>
+            <select id="language">
+              <option value="Chinese" data-i18n="chinese"></option>
+              <option value="English" data-i18n="english"></option>
+              <option value="Auto" data-i18n="auto"></option>
+            </select>
+          </div>
+          <div>
+            <label for="speed" data-i18n="speed"></label>
+            <input id="speed" type="number" min="0.25" max="4" step="0.05" value="1">
+          </div>
+          <div>
+            <label for="seed" data-i18n="seed"></label>
+            <input id="seed" type="number" min="0" step="1" data-i18n-placeholder="random">
+          </div>
+        </div>
+        <details>
+          <summary data-i18n="more"></summary>
+          <div class="grid">
+            <div><label for="top_k">top_k</label><input id="top_k" type="number" min="1" step="1" value="15"></div>
+            <div><label for="top_p">top_p</label><input id="top_p" type="number" min="0" max="1" step="0.05" value="1"></div>
+            <div><label for="temperature">temperature</label><input id="temperature" type="number" min="0" step="0.05" value="1"></div>
+            <div><label for="repetition_penalty">repetition_penalty</label><input id="repetition_penalty" type="number" min="0" step="0.05" value="1.35"></div>
+            <div><label for="noise_scale">noise_scale (V2)</label><input id="noise_scale" type="number" min="0" step="0.05" data-i18n-placeholder="default"></div>
+            <div><label for="sample_steps">sample_steps (V5)</label><input id="sample_steps" type="number" min="1" step="1" data-i18n-placeholder="default"></div>
+            <div><label for="cfg_rate">cfg_rate (V5)</label><input id="cfg_rate" type="number" min="0" step="0.1" data-i18n-placeholder="default"></div>
+          </div>
+          <div class="row" style="margin-top: 14px; justify-content: space-between">
+            <label class="check"><input id="split" type="checkbox" checked><span data-i18n="split"></span></label>
+            <button id="reset" class="link" type="button" data-i18n="reset"></button>
+          </div>
+        </details>
+        <div class="row" style="margin-top: 16px">
+          <button id="generate" class="primary" type="button" data-i18n="generate"></button>
+          <button id="stop" type="button" data-i18n="stop" hidden></button>
+          <label class="check"><input id="stream" type="checkbox" checked><span data-i18n="stream"></span></label>
+          <span class="note shortcut" data-i18n="shortcut"></span>
+        </div>
+        <div id="message" class="note" role="status" style="margin-top: 8px" hidden></div>
+      </section>
     </div>
-    <details style="margin-top: 12px">
-      <summary data-i18n="more"></summary>
-      <div class="grid">
-        <div><label for="top_k">top_k</label><input id="top_k" type="number" min="1" step="1" value="15"></div>
-        <div><label for="top_p">top_p</label><input id="top_p" type="number" min="0.01" max="1" step="0.05" value="1"></div>
-        <div><label for="temperature">temperature</label><input id="temperature" type="number" min="0" step="0.05" value="1"></div>
-        <div><label for="repetition_penalty">repetition_penalty</label><input id="repetition_penalty" type="number" min="0.01" step="0.05" value="1.35"></div>
-        <div><label for="noise_scale">noise_scale (v2)</label><input id="noise_scale" type="number" min="0" step="0.05" data-i18n-placeholder="default"></div>
-        <div><label for="sample_steps">sample_steps (V5)</label><input id="sample_steps" type="number" min="1" step="1" data-i18n-placeholder="default"></div>
-        <div><label for="cfg_rate">cfg_rate (V5)</label><input id="cfg_rate" type="number" min="0" step="0.1" data-i18n-placeholder="default"></div>
-      </div>
-      <div class="row" style="margin-top: 12px">
-        <label class="check"><input id="split" type="checkbox" checked><span data-i18n="split"></span></label>
-      </div>
-    </details>
-    <div class="row" style="margin-top: 14px">
-      <button id="generate" class="primary" type="button" data-i18n="generate"></button>
-      <button id="stop" type="button" data-i18n="stop" disabled></button>
-      <label class="check"><input id="stream" type="checkbox" checked><span data-i18n="stream"></span></label>
-      <span class="note" data-i18n="shortcut"></span>
-    </div>
-    <div id="message" class="note" style="margin-top: 8px"></div>
-  </section>
 
-  <section id="result-section" hidden>
-    <h2 data-i18n="result"></h2>
-    <div id="history"></div>
-  </section>
-</main>
+    <section id="results" class="results none">
+      <h2 data-i18n="result"></h2>
+      <div id="empty" class="empty" data-i18n="empty"></div>
+      <div id="history"></div>
+    </section>
+  </main>
+</div>
 
 <script>
 "use strict";
 const API = "/v1/audio/speech";
-const MIN_REF_SECONDS = 3, MAX_REF_SECONDS = 10, HISTORY = 8;
+const MIN_REF_SECONDS = 3, MAX_REF_SECONDS = 10, REF_RATE = 48000, MAX_CHARACTERS = 30000, HISTORY = 8;
 const STRINGS = {
   zh: {
-    voice: "参考音频", record: "录音", recordStop: "停止录音", refText: "参考音频的文本",
-    refHint: "上传或录制 3–10 秒的参考音频，超过 10 秒只取前 10 秒。",
-    refShort: "参考音频只有 {s} 秒，至少要 3 秒。", refTrimmed: "参考音频 {s} 秒，已截取前 10 秒。", refOk: "参考音频 {s} 秒。",
+    voice: "参考音频", choose: "选择文件", record: "录音", recordStop: "停止 {s} 秒", refText: "参考音频的文本",
+    refHint: "上传、录制或拖入 3–10 秒的音频，超过 10 秒只取前 10 秒。",
+    refShort: "只有 {s} 秒，至少要 3 秒。", refTrimmed: "原长 {s} 秒，已截取前 10 秒。", refChanged: "音频换了，请核对下面的文本。",
+    recorded: "我的录音", saved: "上次使用的音频", micSecure: "录音需要通过 HTTPS 或 localhost 访问",
     text: "要合成的文本", language: "语言", chinese: "中文（夹英文）", english: "英文", auto: "自动",
-    speed: "语速", seed: "随机种子", random: "随机", more: "更多参数", default: "默认", split: "按句切分",
-    generate: "生成", stop: "停止", stream: "流式播放", shortcut: "Ctrl/⌘ + Enter 生成", result: "结果",
-    first: "TTFT", total: "总耗时", audio: "音频", rtf: "RTF", download: "下载 WAV",
-    needRef: "请先上传或录制参考音频。", needRefText: "请填写参考音频的文本。", needInput: "请输入要合成的文本。",
-    working: "生成中…", stopped: "已停止。", truncated: "达到长度上限，音频被截断。",
+    speed: "语速", seed: "随机种子", random: "随机", more: "更多参数", default: "默认", split: "按句切分", reset: "恢复默认参数",
+    generate: "生成", stop: "停止", stream: "边生成边播放", shortcut: "Ctrl/⌘ + Enter", result: "结果", empty: "生成的音频会显示在这里。",
+    play: "播放", pause: "暂停", position: "播放位置",
+    first: "TTFT", total: "耗时", audio: "音频", rtf: "RTF", download: "下载 WAV", useSeed: "使用种子 {seed}",
+    needRef: "请先上传或录制参考音频。", needRefText: "请填写参考音频的文本。", needInput: "请输入要合成的文本。", tooLong: "文本最多 {limit} 个字符。",
+    working: "生成中", stopped: "已停止", truncated: "达到长度上限，音频不完整", failed: "生成中断，音频不完整",
     online: "服务在线", offline: "连不上服务", micError: "无法使用麦克风：", decodeError: "无法读取这段音频：",
   },
   en: {
-    voice: "Reference voice", record: "Record", recordStop: "Stop recording", refText: "Transcript of the reference",
-    refHint: "Upload or record 3–10 s of speech; longer clips are cut to their first 10 s.",
-    refShort: "The reference is {s} s; it needs at least 3 s.", refTrimmed: "The reference is {s} s; its first 10 s are used.", refOk: "Reference: {s} s.",
+    voice: "Reference voice", choose: "Choose file", record: "Record", recordStop: "Stop {s} s", refText: "Transcript of the reference",
+    refHint: "Upload, record or drop 3–10 s of speech. Longer clips are cut to their first 10 s.",
+    refShort: "Only {s} s long; at least 3 s are needed.", refTrimmed: "{s} s long; the first 10 s are used.", refChanged: "The audio changed: check the transcript below.",
+    recorded: "My recording", saved: "Last used audio", micSecure: "Recording needs HTTPS or localhost",
     text: "Text to speak", language: "Language", chinese: "Chinese (with English)", english: "English", auto: "Auto",
-    speed: "Speed", seed: "Seed", random: "random", more: "More settings", default: "default", split: "Split into sentences",
-    generate: "Generate", stop: "Stop", stream: "Stream", shortcut: "Ctrl/⌘ + Enter", result: "Results",
-    first: "TTFT", total: "Total", audio: "Audio", rtf: "RTF", download: "Download WAV",
-    needRef: "Upload or record a reference first.", needRefText: "Fill in the reference transcript.", needInput: "Enter some text.",
-    working: "Generating…", stopped: "Stopped.", truncated: "The length limit was reached; the audio is cut short.",
+    speed: "Speed", seed: "Seed", random: "random", more: "More settings", default: "default", split: "Split into sentences", reset: "Restore defaults",
+    generate: "Generate", stop: "Stop", stream: "Play while generating", shortcut: "Ctrl/⌘ + Enter", result: "Results", empty: "Generated audio appears here.",
+    play: "Play", pause: "Pause", position: "Playback position",
+    first: "TTFT", total: "Time", audio: "Audio", rtf: "RTF", download: "Download WAV", useSeed: "Use seed {seed}",
+    needRef: "Upload or record a reference first.", needRefText: "Fill in the reference transcript.", needInput: "Enter some text.", tooLong: "The text may have at most {limit} characters.",
+    working: "Generating", stopped: "Stopped", truncated: "Length limit reached, audio incomplete", failed: "Interrupted, audio incomplete",
     online: "Server online", offline: "Server unreachable", micError: "The microphone is unavailable: ", decodeError: "This audio cannot be read: ",
   },
 };
 const $ = (id) => document.getElementById(id);
-let lang = localStorage.getItem("ui-lang") || (navigator.language.startsWith("zh") ? "zh" : "en");
+const stored = (key) => { try { return localStorage.getItem(key); } catch (_) { return null; } };
+const store = (key, value) => { try { localStorage.setItem(key, value); } catch (_) {} };
+let lang = stored("ui-lang") || (navigator.language.startsWith("zh") ? "zh" : "en");
 const t = (key, values = {}) => STRINGS[lang][key].replace(/\{(\w+)\}/g, (_, name) => values[name]);
+
+// A node keeps its key and values, so that switching the language also updates the results.
+function say(node, key, values = {}) {
+  node.dataset.i18n = key;
+  node.dataset.values = JSON.stringify(values);
+  node.textContent = t(key, values);
+}
+
+function element(tag, className, ...children) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children);
+  return node;
+}
 
 function applyLanguage() {
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
-  document.querySelectorAll("[data-i18n]").forEach((node) => { node.textContent = t(node.dataset.i18n); });
+  document.querySelectorAll("[data-i18n]").forEach((node) => { node.textContent = t(node.dataset.i18n, JSON.parse(node.dataset.values || "{}")); });
   document.querySelectorAll("[data-i18n-placeholder]").forEach((node) => { node.placeholder = t(node.dataset.i18nPlaceholder); });
+  document.querySelectorAll("[data-i18n-label]").forEach((node) => { node.setAttribute("aria-label", t(node.dataset.i18nLabel)); });
   $("lang-toggle").textContent = lang === "zh" ? "English" : "中文";
-  if (recorder) $("record").textContent = t("recordStop");
-  if (refAudio) showReferenceNote();
+  $("record").title = navigator.mediaDevices ? "" : t("micSecure");
 }
-$("lang-toggle").onclick = () => { lang = lang === "zh" ? "en" : "zh"; localStorage.setItem("ui-lang", lang); applyLanguage(); checkHealth(); };
+$("lang-toggle").onclick = () => { lang = lang === "zh" ? "en" : "zh"; store("ui-lang", lang); applyLanguage(); };
 
-// Reference audio: decoded in the browser and sent as a 16-bit mono WAV data URL, which both servers accept.
-let refAudio = null, refSeconds = 0, recorder = null;
+// 16-bit mono audio that may still be growing: the reference, and every result from its first chunk on.
+class Clip {
+  constructor(rate) {
+    this.rate = rate;
+    this.parts = [];
+    this.length = 0;
+    this.done = false;
+    this.peakSize = Math.round(rate / 50);
+    this.peaks = [];
+  }
 
-function encodeWav(samples, rate) {
-  const buffer = new ArrayBuffer(44 + samples.length * 2), view = new DataView(buffer);
-  const text = (offset, value) => { for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i)); };
-  text(0, "RIFF"); view.setUint32(4, 36 + samples.length * 2, true); text(8, "WAVE"); text(12, "fmt ");
-  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
-  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
-  text(36, "data"); view.setUint32(40, samples.length * 2, true);
-  for (let i = 0; i < samples.length; i++) view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, samples[i])) * 0x7fff, true);
-  return new Uint8Array(buffer);
-}
+  get seconds() { return this.length / this.rate; }
 
-function base64(bytes) {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
-}
-
-function showReferenceNote() {
-  const note = $("ref-note"), seconds = refSeconds.toFixed(1);
-  note.className = "note" + (refSeconds < MIN_REF_SECONDS ? " error" : refSeconds > MAX_REF_SECONDS ? " warn" : "");
-  note.textContent = refSeconds < MIN_REF_SECONDS ? t("refShort", { s: seconds }) : refSeconds > MAX_REF_SECONDS ? t("refTrimmed", { s: seconds }) : t("refOk", { s: seconds });
-}
-
-async function setReference(blob) {
-  try {
-    const context = new AudioContext();
-    const decoded = await context.decodeAudioData(await blob.arrayBuffer());
-    context.close();
-    refSeconds = decoded.duration;
-    const length = Math.min(decoded.length, Math.round(MAX_REF_SECONDS * decoded.sampleRate));
-    const mono = new Float32Array(length);
-    for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
-      const data = decoded.getChannelData(channel);
-      for (let i = 0; i < length; i++) mono[i] += data[i] / decoded.numberOfChannels;
+  append(samples) {
+    for (let i = 0; i < samples.length; i += 2) {
+      const bucket = Math.floor((this.length + i) / this.peakSize), level = Math.abs(samples[i]);
+      if (!(this.peaks[bucket] >= level)) this.peaks[bucket] = level;
     }
-    const wav = encodeWav(mono, decoded.sampleRate);
-    refAudio = refSeconds >= MIN_REF_SECONDS ? "data:audio/wav;base64," + base64(wav) : null;
-    $("ref-player").src = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
-    $("ref-player").hidden = false;
-    showReferenceNote();
-    if (refAudio) { try { localStorage.setItem("ref-audio", refAudio); } catch (_) {} }
-  } catch (error) {
-    refAudio = null;
-    $("ref-note").className = "note error";
-    $("ref-note").textContent = t("decodeError") + error.message;
+    this.parts.push({ start: this.length, samples });
+    this.length += samples.length;
+  }
+
+  read(from, count) {
+    const out = new Float32Array(count);
+    let index = this.parts.findLastIndex((part) => part.start <= from);
+    for (let filled = 0; filled < count; index++) {
+      const { start, samples } = this.parts[index];
+      for (let i = from + filled - start; i < samples.length && filled < count; i++) out[filled++] = samples[i] / 32768;
+    }
+    return out;
+  }
+
+  wav() {
+    const view = new DataView(new ArrayBuffer(44)), bytes = this.length * 2;
+    const text = (offset, value) => { for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i)); };
+    text(0, "RIFF"); view.setUint32(4, 36 + bytes, true); text(8, "WAVE"); text(12, "fmt ");
+    view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, this.rate, true); view.setUint32(28, this.rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    text(36, "data"); view.setUint32(40, bytes, true);
+    return new Blob([view, ...this.parts.map((part) => part.samples)], { type: "audio/wav" });
   }
 }
 
-$("ref-file").onchange = (event) => { if (event.target.files[0]) setReference(event.target.files[0]); };
+// Plays a Clip in half-second pieces, scheduled a little ahead. One plays at a time.
+const PIECE_SECONDS = 0.5, AHEAD_SECONDS = 1.5;
+let output = null, playing = null;
+
+// Browsers start audio only from a click or a key, so this also runs when a request is sent.
+function openOutput() {
+  output ??= new AudioContext();
+  output.resume();
+}
+
+class Player {
+  constructor(clip) {
+    this.clip = clip;
+    this.position = 0;
+    this.pieces = [];
+  }
+
+  get active() { return playing === this; }
+
+  play() {
+    openOutput();
+    playing?.pause();
+    playing = this;
+    this.start(this.clip.done && this.position >= this.clip.length ? 0 : this.position);
+    cancelAnimationFrame(frame);
+    drawPlaying();
+  }
+
+  pause() {
+    this.position = this.now();
+    this.cancel();
+    if (this.active) playing = null;
+    this.onchange?.();
+  }
+
+  seek(sample) {
+    this.position = Math.max(0, Math.min(this.clip.length, Math.round(sample)));
+    if (this.active) { this.cancel(); this.start(this.position); }
+    this.onchange?.();
+  }
+
+  start(sample) {
+    this.next = sample;
+    this.nextTime = 0;
+    this.pump();
+  }
+
+  cancel() {
+    for (const { source } of this.pieces) { source.onended = null; source.stop(); source.disconnect(); }
+    this.pieces = [];
+  }
+
+  now() {
+    if (!this.active) return this.position;
+    const piece = this.pieces.find(({ time, count }) => output.currentTime < time + count / this.clip.rate);
+    return piece ? piece.start + Math.max(0, (output.currentTime - piece.time) * this.clip.rate) : this.next;
+  }
+
+  // Called when the clip grows and when a piece ends.
+  pump() {
+    if (!this.active) return;
+    const { clip } = this;
+    while (this.next < clip.length && this.nextTime < output.currentTime + AHEAD_SECONDS) {
+      const count = Math.min(Math.round(PIECE_SECONDS * clip.rate), clip.length - this.next);
+      const buffer = output.createBuffer(1, count, clip.rate), source = output.createBufferSource();
+      buffer.copyToChannel(clip.read(this.next, count), 0);
+      source.buffer = buffer;
+      source.connect(output.destination);
+      this.nextTime = Math.max(this.nextTime, output.currentTime + 0.05);
+      const piece = { source, start: this.next, time: this.nextTime, count };
+      source.onended = () => { this.pieces.splice(this.pieces.indexOf(piece), 1); this.pump(); };
+      source.start(this.nextTime);
+      this.pieces.push(piece);
+      this.next += count;
+      this.nextTime += count / clip.rate;
+    }
+    if (clip.done && !this.pieces.length) this.pause();
+  }
+}
+
+let frame = 0;
+function drawPlaying() {
+  if (!playing) return;
+  playing.onchange?.();
+  frame = requestAnimationFrame(drawPlaying);
+}
+
+const clock = (seconds) => Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
+const ICONS = { play: "M4 2.5v11l9-5.5z", pause: "M4 2.5h3v11H4zM9 2.5h3v11H9z" };
+
+// The play button, the waveform (also the seek bar) and the time.
+function playerView(player) {
+  const { clip } = player;
+  const button = element("button", "play"), canvas = element("canvas", "wave"), time = element("span", "time");
+  button.type = "button";
+  canvas.tabIndex = 0;
+  canvas.setAttribute("role", "slider");
+  canvas.setAttribute("aria-valuemin", "0");
+  canvas.dataset.i18nLabel = "position";
+  canvas.setAttribute("aria-label", t("position"));
+  let bars = [], drawn = "", icon = "";
+
+  const draw = () => {
+    const scale = devicePixelRatio, width = Math.round(canvas.clientWidth * scale), height = Math.round(canvas.clientHeight * scale);
+    const position = player.now(), name = player.active ? "pause" : "play";
+    if (icon !== name) {
+      icon = name;
+      button.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+      button.dataset.i18nLabel = name;
+      button.setAttribute("aria-label", t(name));
+    }
+    button.disabled = !clip.length;
+    time.textContent = clock(position / clip.rate) + " / " + clock(clip.seconds);
+    canvas.setAttribute("aria-valuemax", clip.seconds.toFixed(1));
+    canvas.setAttribute("aria-valuenow", (position / clip.rate).toFixed(1));
+    canvas.setAttribute("aria-valuetext", time.textContent);
+    if (!width) return;
+    if (drawn !== `${width} ${clip.length}`) {
+      drawn = `${width} ${clip.length}`;
+      const count = Math.floor(width / (4 * scale));
+      bars = Array.from({ length: count }, (_, bar) => {
+        let peak = 0;
+        const end = Math.max(Math.floor((bar + 1) * clip.peaks.length / count), Math.floor(bar * clip.peaks.length / count) + 1);
+        for (let i = Math.floor(bar * clip.peaks.length / count); i < end; i++) peak = Math.max(peak, clip.peaks[i] || 0);
+        return peak;
+      });
+      const loudest = Math.max(1, ...bars);
+      bars = bars.map((peak) => peak / loudest);
+    }
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d"), colors = getComputedStyle(canvas), played = clip.length ? position / clip.length * bars.length : 0;
+    bars.forEach((level, bar) => {
+      const size = Math.max(2 * scale, level * height);
+      context.fillStyle = colors.getPropertyValue(bar < played ? "--accent" : "--wave");
+      context.fillRect(bar * 4 * scale, (height - size) / 2, 2.5 * scale, size);
+    });
+  };
+
+  const seekTo = (event) => {
+    const box = canvas.getBoundingClientRect();
+    player.seek((event.clientX - box.left) / box.width * clip.length);
+  };
+  button.onclick = () => (player.active ? player.pause() : player.play());
+  canvas.onpointerdown = (event) => { canvas.setPointerCapture(event.pointerId); seekTo(event); };
+  canvas.onpointermove = (event) => { if (canvas.hasPointerCapture(event.pointerId)) seekTo(event); };
+  canvas.onkeydown = (event) => {
+    const step = { ArrowLeft: -5, ArrowRight: 5 }[event.key];
+    if (step) player.seek(player.now() + step * clip.rate);
+    else if (event.key === " ") button.click();
+    else return;
+    event.preventDefault();
+  };
+  player.onchange = draw;
+  new ResizeObserver(draw).observe(canvas);
+  draw();
+  return element("div", "player", button, canvas, time);
+}
+
+// Reference audio: decoded in the browser and sent as a 16-bit mono WAV data URL, which both servers accept.
+let refAudio = null, refPlayer = null, recorder = null;
+
+function note(node, kind, key, values) {
+  node.className = kind ? "note " + kind : "note";
+  say(node, key, values);
+}
+
+function failure(node, key, error) {
+  delete node.dataset.i18n;
+  node.className = "note error";
+  node.textContent = (key ? t(key) : "") + error.message;
+}
+
+const dataUrl = (blob) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result);
+  reader.onerror = () => reject(reader.error);
+  reader.readAsDataURL(blob);
+});
+
+// The name is a file name, or a key of STRINGS for a recording or a saved clip without one.
+async function setReference(blob, name, isKey = false) {
+  const changed = refAudio !== null && $("ref-text").value.trim() !== "";
+  $("ref-note").hidden = false;
+  try {
+    const decoded = await new OfflineAudioContext(1, 1, REF_RATE).decodeAudioData(await blob.arrayBuffer());
+    const samples = new Int16Array(Math.min(decoded.length, MAX_REF_SECONDS * REF_RATE));
+    const channels = Array.from({ length: decoded.numberOfChannels }, (_, channel) => decoded.getChannelData(channel));
+    for (let i = 0; i < samples.length; i++) {
+      const mean = channels.reduce((sum, data) => sum + data[i], 0) / channels.length;
+      samples[i] = Math.round(Math.max(-1, Math.min(1, mean)) * 32767);
+    }
+    const clip = new Clip(REF_RATE);
+    clip.append(samples);
+    clip.done = true;
+    refPlayer?.pause();
+    refPlayer = new Player(clip);
+    $("ref-player").replaceChildren(playerView(refPlayer));
+    $("reference").classList.add("loaded");
+    $("ref-name").hidden = false;
+    if (isKey) { say($("ref-name"), name); } else { delete $("ref-name").dataset.i18n; $("ref-name").textContent = name; }
+    const seconds = { s: decoded.duration.toFixed(1) };
+    if (decoded.duration < MIN_REF_SECONDS) {
+      refAudio = null;
+      note($("ref-note"), "error", "refShort", seconds);
+    } else {
+      refAudio = await dataUrl(clip.wav());
+      if (decoded.duration > MAX_REF_SECONDS) note($("ref-note"), "warn", "refTrimmed", seconds);
+      else if (changed) note($("ref-note"), "warn", "refChanged");
+      $("ref-note").hidden = decoded.duration <= MAX_REF_SECONDS && !changed;
+      store("ref-audio", refAudio);
+      store("ref-name", JSON.stringify([name, isKey]));
+    }
+  } catch (error) {
+    failure($("ref-note"), "decodeError", error);
+  }
+}
+
+$("choose").onclick = () => $("ref-file").click();
+$("ref-file").onchange = (event) => {
+  const file = event.target.files[0];
+  if (file) setReference(file, file.name);
+  event.target.value = "";
+};
+const hasFiles = (event) => event.dataTransfer?.types.includes("Files");
+let dragDepth = 0;
+const dragTo = (depth) => { dragDepth = depth; document.body.classList.toggle("dragging", depth > 0); };
+addEventListener("dragenter", (event) => { if (hasFiles(event)) dragTo(dragDepth + 1); });
+addEventListener("dragleave", (event) => { if (hasFiles(event)) dragTo(Math.max(0, dragDepth - 1)); });
+addEventListener("dragover", (event) => { if (hasFiles(event)) event.preventDefault(); });
+addEventListener("drop", (event) => {
+  if (!hasFiles(event)) return;
+  event.preventDefault();
+  dragTo(0);
+  const file = event.dataTransfer.files[0];
+  if (file) setReference(file, file.name);
+});
+
+$("record").disabled = !navigator.mediaDevices;
 $("record").onclick = async () => {
   if (recorder) { recorder.stop(); return; }
+  $("record").disabled = true;
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     const chunks = [];
+    playing?.pause();
     recorder = new MediaRecorder(stream);
+    const started = performance.now();
+    const timer = setInterval(() => {
+      const seconds = (performance.now() - started) / 1000;
+      say($("record"), "recordStop", { s: seconds.toFixed(1) });
+      if (seconds >= MAX_REF_SECONDS - 0.1) recorder?.stop();
+    }, 100);
     recorder.ondataavailable = (event) => chunks.push(event.data);
     recorder.onstop = () => {
+      clearInterval(timer);
       stream.getTracks().forEach((track) => track.stop());
       recorder = null;
       $("record").classList.remove("recording");
-      $("record").textContent = t("record");
-      setReference(new Blob(chunks, { type: chunks[0]?.type }));
+      say($("record"), "record");
+      setReference(new Blob(chunks, { type: chunks[0]?.type }), "recorded", true);
     };
     recorder.start();
     $("record").classList.add("recording");
-    $("record").textContent = t("recordStop");
+    say($("record"), "recordStop", { s: "0.0" });
   } catch (error) {
-    $("ref-note").className = "note error";
-    $("ref-note").textContent = t("micError") + error.message;
+    failure($("ref-note"), "micError", error);
+  } finally {
+    $("record").disabled = false;
   }
 };
 
@@ -249,24 +567,43 @@ function saveSettings() {
   const saved = {};
   FIELDS.forEach((id) => { saved[id] = $(id).value; });
   CHECKS.forEach((id) => { saved[id] = $(id).checked; });
-  localStorage.setItem("settings", JSON.stringify(saved));
+  store("settings", JSON.stringify(saved));
 }
-function loadSettings() {
-  const saved = JSON.parse(localStorage.getItem("settings") || "{}");
+async function loadSettings() {
+  const saved = JSON.parse(stored("settings") || "{}");
   FIELDS.forEach((id) => { if (saved[id] !== undefined) $(id).value = saved[id]; });
   CHECKS.forEach((id) => { if (saved[id] !== undefined) $(id).checked = saved[id]; });
-  const audio = localStorage.getItem("ref-audio");
-  if (audio) fetch(audio).then((response) => response.blob()).then(setReference);
+  countCharacters();
+  const audio = stored("ref-audio");
+  if (audio) setReference(await (await fetch(audio)).blob(), ...JSON.parse(stored("ref-name") || '["saved", true]'));
 }
+addEventListener("change", saveSettings);
+addEventListener("pagehide", saveSettings);
+$("reset").onclick = () => {
+  for (const id of FIELDS.slice(3)) $(id).value = $(id).defaultValue;
+  $("split").checked = true;
+  saveSettings();
+};
 
-function requestBody() {
+// The servers count code points.
+const characters = () => [...$("input").value].length;
+function countCharacters() {
+  const count = characters();
+  $("count").textContent = count.toLocaleString("en") + " / " + MAX_CHARACTERS.toLocaleString("en");
+  $("count").className = count > MAX_CHARACTERS ? "note error" : "note";
+}
+$("input").oninput = countCharacters;
+
+function requestBody(seed, stream) {
   const number = (id) => ($(id).value === "" ? undefined : Number($(id).value));
   const body = {
     input: $("input").value, ref_audio: refAudio, ref_text: $("ref-text").value, language: $("language").value,
-    speed: number("speed"), seed: number("seed"), top_k: number("top_k"), top_p: number("top_p"),
+    speed: number("speed"), seed, top_k: number("top_k"), top_p: number("top_p"),
     temperature: number("temperature"), repetition_penalty: number("repetition_penalty"),
     stage_params: { preprocessing: { split_sentences: $("split").checked } },
+    stream, response_format: stream ? "pcm" : "wav",
   };
+  if (stream) body.stream_format = "audio";
   const vocoder = {};
   for (const id of ["noise_scale", "sample_steps", "cfg_rate"]) if (number(id) !== undefined) vocoder[id] = number(id);
   if (Object.keys(vocoder).length) body.stage_params.vocoder = vocoder;
@@ -287,141 +624,194 @@ function wavSamples(bytes) {
   throw new Error("the response is not a WAV file");
 }
 
+async function* pcmSamples(body) {
+  const reader = body.getReader();
+  let carry = new Uint8Array(0);
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    const bytes = new Uint8Array(carry.length + value.length);
+    bytes.set(carry);
+    bytes.set(value, carry.length);
+    const even = bytes.length - bytes.length % 2;
+    carry = bytes.slice(even);
+    if (even) yield new Int16Array(bytes.buffer, 0, even / 2);
+  }
+}
+
 async function errorText(response) {
   const text = await response.text();
   try { const json = JSON.parse(text); return json.error?.message || json.detail || json.message || text; } catch (_) { return text || response.statusText; }
 }
 
-let controller = null, player = null;
-
-function addResult(entry) {
-  $("result-section").hidden = false;
-  const item = document.createElement("div");
-  item.className = "history-item";
-  const text = document.createElement("div");
-  text.className = "history-text";
-  text.textContent = entry.text;
-  const audio = document.createElement("audio");
-  audio.controls = true;
-  audio.src = entry.url;
-  const metrics = document.createElement("div");
-  metrics.className = "metrics";
-  const parts = [[t("total"), (entry.total / 1000).toFixed(2) + " s"], [t("audio"), entry.seconds.toFixed(2) + " s"],
-                 [t("rtf"), String(Number((entry.total / 1000 / entry.seconds).toPrecision(2)))]];
-  if (entry.first !== undefined) parts.unshift([t("first"), Math.round(entry.first) + " ms"]);
-  for (const [name, value] of parts) {
-    const span = document.createElement("span");
-    span.append(name + " ");
-    const strong = document.createElement("b");
-    strong.textContent = value;
-    span.append(strong);
-    metrics.append(span);
+// One entry of the results: it appears when the request is sent and fills in as audio arrives.
+class Result {
+  constructor(text, seed) {
+    this.started = performance.now();
+    this.state = element("span", "state");
+    say(this.state, "working");
+    this.metrics = element("div", "row metrics", this.state);
+    this.values = {};
+    this.player = null;
+    this.slot = element("div");
+    const paragraph = element("p", "text", text.slice(0, 300));
+    this.save = element("button", "link");
+    this.save.type = "button";
+    this.save.hidden = true;
+    say(this.save, "download");
+    this.save.onclick = () => this.download();
+    const reuse = element("button", "link");
+    reuse.type = "button";
+    say(reuse, "useSeed", { seed });
+    reuse.onclick = () => { $("seed").value = seed; saveSettings(); };
+    this.actions = element("div", "row", this.save, reuse);
+    this.actions.style.marginTop = "6px";
+    this.node = element("article", "result", paragraph, this.slot, this.metrics, this.actions);
+    $("results").classList.remove("none");
+    $("empty").hidden = true;
+    $("history").prepend(this.node);
+    this.timer = setInterval(() => this.elapsed(), 100);
+    this.elapsed();
   }
-  const link = document.createElement("a");
-  link.href = entry.url;
-  link.download = "mini-gpt-sovits-" + new Date().toISOString().replace(/[:.]/g, "-") + ".wav";
-  link.textContent = t("download");
-  metrics.append(link);
-  item.append(text, audio, metrics);
-  $("history").prepend(item);
-  while ($("history").children.length > HISTORY) $("history").lastChild.remove();
-  return audio;
+
+  elapsed() { this.metric("total", ((performance.now() - this.started) / 1000).toFixed(1) + " s"); }
+
+  metric(key, value) {
+    if (!this.values[key]) {
+      const name = element("span");
+      say(name, key);
+      this.values[key] = element("b");
+      const node = element("span", "", name, " ", this.values[key]);
+      if (key === "first") this.state.after(node); else this.metrics.append(node);
+    }
+    this.values[key].textContent = value;
+  }
+
+  append(samples, rate, autoplay) {
+    if (!this.player) {
+      this.clip = new Clip(rate);
+      this.player = new Player(this.clip);
+      this.slot.append(playerView(this.player));
+    }
+    this.clip.append(samples);
+    this.metric("audio", this.clip.seconds.toFixed(1) + " s");
+    if (autoplay && !playing) this.player.play();
+    this.player.pump();
+    this.player.onchange();
+  }
+
+  // The result keeps what arrived before a stop or an error; without any audio it goes away.
+  finish(total, key, kind = "") {
+    clearInterval(this.timer);
+    if (!this.clip?.length) { this.remove(); return; }
+    this.clip.done = true;
+    this.metric("total", (total / 1000).toFixed(2) + " s");
+    this.metric("audio", this.clip.seconds.toFixed(2) + " s");
+    if (key) { this.state.className = "state " + kind; say(this.state, key); }
+    else { this.state.remove(); this.metric("rtf", String(Number((total / 1000 / this.clip.seconds).toPrecision(2)))); }
+    this.save.hidden = false;
+    this.player.pump();
+    this.player.onchange();
+  }
+
+  download() {
+    const link = element("a"), url = URL.createObjectURL(this.clip.wav());
+    link.href = url;
+    link.download = "mini-gpt-sovits-" + new Date().toISOString().replace(/[:.]/g, "-") + ".wav";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  remove() {
+    this.player?.pause();
+    this.node.remove();
+    if (!$("history").children.length) { $("empty").hidden = false; $("results").classList.add("none"); }
+  }
+}
+
+let controller = null;
+const results = [];
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  for (const player of [refPlayer, ...results.map((result) => result.player)]) player?.onchange();
+});
+
+function complain(key, values) {
+  $("message").hidden = false;
+  note($("message"), "error", key, values);
 }
 
 async function generate() {
-  const message = $("message");
-  message.className = "note";
-  if (!refAudio) { message.className = "note error"; message.textContent = t("needRef"); return; }
-  if (!$("ref-text").value.trim()) { message.className = "note error"; message.textContent = t("needRefText"); return; }
-  if (!$("input").value.trim()) { message.className = "note error"; message.textContent = t("needInput"); return; }
+  if (controller) return;
+  if (!refAudio) return complain("needRef");
+  if (!$("ref-text").value.trim()) return complain("needRefText");
+  if (!$("input").value.trim()) return complain("needInput");
+  if (characters() > MAX_CHARACTERS) return complain("tooLong", { limit: MAX_CHARACTERS.toLocaleString("en") });
+  $("message").hidden = true;
   saveSettings();
+  openOutput();
+  playing?.pause();
   const stream = $("stream").checked;
-  const body = { ...requestBody(), stream, response_format: stream ? "pcm" : "wav" };
-  if (stream) body.stream_format = "audio";
+  // The page picks the seed, so that every result can be made again.
+  const seed = $("seed").value === "" ? Math.floor(Math.random() * 1e9) : Number($("seed").value);
+  const body = requestBody(seed, stream);
   controller = new AbortController();
   $("generate").disabled = true;
-  $("stop").disabled = false;
-  message.textContent = t("working");
-  if (stream && !player) player = new AudioContext();
-  if (player) await player.resume();
-  const started = performance.now();
-  let first, total, finish, pcm = [], rate = 0;
+  $("stop").hidden = false;
+  const result = new Result($("input").value.trim(), seed);
+  results.unshift(result);
+  if (results.length > HISTORY) results.pop().remove();
+  if (result.node.getBoundingClientRect().top > innerHeight - 80) result.node.scrollIntoView({ block: "center", behavior: "smooth" });
+  const { started } = result;
   try {
     const response = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: controller.signal });
     if (!response.ok) throw new Error(await errorText(response));
-    rate = Number(header(response, "sample-rate"));
+    const rate = Number(header(response, "sample-rate"));
+    let total, finish = header(response, "finish-reason"), problem = null;
     if (stream) {
-      const reader = response.body.getReader();
-      let carry = null, playAt = 0;
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        let bytes = value;
-        if (carry) { bytes = new Uint8Array(carry.length + value.length); bytes.set(carry); bytes.set(value, carry.length); carry = null; }
-        if (bytes.length % 2) { carry = bytes.slice(-1); bytes = bytes.subarray(0, bytes.length - 1); }
-        if (!bytes.length) continue;
-        if (first === undefined) first = performance.now() - started;
-        const samples = new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
-        pcm.push(samples);
-        const floats = Float32Array.from(samples, (sample) => sample / 32768);
-        const buffer = player.createBuffer(1, floats.length, rate);
-        buffer.copyToChannel(floats, 0);
-        const source = player.createBufferSource();
-        source.buffer = buffer;
-        source.connect(player.destination);
-        playAt = Math.max(playAt, player.currentTime + 0.05);
-        source.start(playAt);
-        playAt += buffer.duration;
+      let first = true;
+      for await (const samples of pcmSamples(response.body)) {
+        if (first) result.metric("first", Math.round(performance.now() - started) + " ms");
+        result.append(samples, rate, first);
+        first = false;
       }
       total = performance.now() - started;
       const id = header(response, "speech-id");
-      if (id) {
-        const outcome = await fetch(API + "/" + encodeURIComponent(id)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-        finish = outcome?.finish_reason;
-      }
+      const outcome = id && await fetch(API + "/" + encodeURIComponent(id)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      finish = outcome?.finish_reason;
+      problem = outcome?.error?.message;
     } else {
       const data = new Uint8Array(await response.arrayBuffer());
       total = performance.now() - started;
-      finish = header(response, "finish-reason");
-      pcm.push(wavSamples(data));
+      result.append(wavSamples(data), rate, true);
     }
-    const length = pcm.reduce((sum, part) => sum + part.length, 0);
-    const all = new Float32Array(length);
-    let offset = 0;
-    for (const part of pcm) { for (let i = 0; i < part.length; i++) all[offset + i] = part[i] / 32768; offset += part.length; }
-    const url = URL.createObjectURL(new Blob([encodeWav(all, rate)], { type: "audio/wav" }));
-    const audio = addResult({ text: $("input").value.trim(), url, first, total, seconds: length / rate });
-    if (!stream) audio.play();
-    message.className = finish === "length" ? "note warn" : "note";
-    message.textContent = finish === "length" ? t("truncated") : "";
+    if (problem) { $("message").hidden = false; failure($("message"), null, new Error(problem)); }
+    result.finish(total, problem ? "failed" : finish === "length" ? "truncated" : null, "warn");
   } catch (error) {
-    message.className = error.name === "AbortError" ? "note" : "note error";
-    message.textContent = error.name === "AbortError" ? t("stopped") : error.message;
+    const stopped = error.name === "AbortError";
+    if (stopped) result.player?.pause();
+    else { $("message").hidden = false; failure($("message"), null, error); }
+    result.finish(performance.now() - started, stopped ? "stopped" : "failed", stopped ? "" : "warn");
   } finally {
+    if (!result.node.isConnected) results.splice(results.indexOf(result), 1);
     controller = null;
     $("generate").disabled = false;
-    $("stop").disabled = true;
+    $("stop").hidden = true;
   }
 }
 
 $("generate").onclick = generate;
-$("stop").onclick = () => { if (controller) controller.abort(); if (player) { player.close(); player = null; } };
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !$("generate").disabled) generate();
+$("stop").onclick = () => controller?.abort();
+addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); generate(); }
 });
 
 async function checkHealth() {
-  const status = $("status");
-  try {
-    const response = await fetch("/health", { cache: "no-store" });
-    status.className = "status " + (response.ok ? "ok" : "down");
-    status.textContent = response.ok ? t("online") : t("offline");
-  } catch (_) {
-    status.className = "status down";
-    status.textContent = t("offline");
-  }
+  const ok = await fetch("/health", { cache: "no-store" }).then((response) => response.ok, () => false);
+  $("status").className = "status " + (ok ? "ok" : "down");
+  say($("status"), ok ? "online" : "offline");
 }
 
+say($("ref-note"), "refHint");
 applyLanguage();
 loadSettings();
 checkHealth();
