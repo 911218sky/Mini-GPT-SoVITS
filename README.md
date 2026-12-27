@@ -2,7 +2,7 @@
 
 English | [简体中文](README_zh.md)
 
-Mini-GPT-SoVITS is a lightweight, high-performance inference server for [GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) on NVIDIA GPUs (Linux and Windows) and Apple Silicon Macs. On NVIDIA GPUs it runs on PyTorch and its own CUDA kernels; on macOS it is a C++ program built on [MLX](https://github.com/ml-explore/mlx) that needs no Python at run time.
+Mini-GPT-SoVITS is a lightweight, high-performance inference server for [GPT-SoVITS](https://github.com/bilibili/GPT-SoVITS) on NVIDIA GPUs (Linux and Windows) and Apple Silicon Macs. On NVIDIA GPUs it runs on PyTorch and its own CUDA kernels; on macOS it is a C++ program built on [MLX](https://github.com/ml-explore/mlx) that needs no Python at run time.
 
 On a single H200, it generates **295–1,377 seconds of audio per second** at 128 concurrent requests, depending on the model, and the first audio of a single sentence arrives in **18–33 ms**. Synthesizing a 10,000-character Chinese document (about 29 minutes of audio) takes only **0.9–5.8 s**, an RTF of **0.0005–0.0033**; on an RTX 4060 Ti it takes **6–43 s**. See [Benchmark](#benchmark).
 

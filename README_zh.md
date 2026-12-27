@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-Mini-GPT-SoVITS 是一个轻量、高性能的 [GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) 推理服务，支持 Linux 和 Windows 上的 NVIDIA GPU 以及 Apple Silicon Mac。在 NVIDIA GPU 上使用 PyTorch 和自行编写的 CUDA 核；在 macOS 上是基于 [MLX](https://github.com/ml-explore/mlx) 的 C++ 程序，运行时不依赖 Python。
+Mini-GPT-SoVITS 是一个轻量、高性能的 [GPT-SoVITS](https://github.com/bilibili/GPT-SoVITS) 推理服务，支持 Linux 和 Windows 上的 NVIDIA GPU 以及 Apple Silicon Mac。在 NVIDIA GPU 上使用 PyTorch 和自行编写的 CUDA 核；在 macOS 上是基于 [MLX](https://github.com/ml-explore/mlx) 的 C++ 程序，运行时不依赖 Python。
 
 在单张 H200 上，128 并发时每秒可生成 **295–1,377 秒**音频（因模型而异），单句的 TTFT 为 **18–33 ms**。合成一万字的中文长文（约 29 分钟音频）仅需 **0.9–5.8 秒**，RTF 为 **0.0005–0.0033**；在 RTX 4060 Ti 上需要 **6–43 秒**。详见[性能测试](#性能测试)。
 
