@@ -2,9 +2,9 @@
 
 English | [简体中文](README_zh.md)
 
-Mini-GPT-SoVITS is a lightweight, high-performance inference server for [GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) on NVIDIA GPUs (Linux and Windows) and Apple Silicon Macs. On NVIDIA GPUs it is implemented in pure Python; on macOS it is a C++ program built on [MLX](https://github.com/ml-explore/mlx) that needs no Python at run time.
+Mini-GPT-SoVITS is a lightweight, high-performance inference server for [GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) on NVIDIA GPUs (Linux and Windows) and Apple Silicon Macs. On NVIDIA GPUs it runs on PyTorch and its own CUDA kernels; on macOS it is a C++ program built on [MLX](https://github.com/ml-explore/mlx) that needs no Python at run time.
 
-On a single H100, compared with the original GPT-SoVITS, it delivers **51–127×** the throughput at 128 concurrent requests. A single request is **14–19×** as fast for one sentence and **11–76×** as fast for a 1,000- or 10,000-character document. Synthesizing a 10,000-character Chinese document (about 29 minutes of audio) takes only **1.8–9.8 s**, an RTF of **0.001–0.006**. See [Benchmark](#benchmark).
+On a single H200, it generates **295–1,377 seconds of audio per second** at 128 concurrent requests, depending on the model, and the first audio of a single sentence arrives in **18–33 ms**. Synthesizing a 10,000-character Chinese document (about 29 minutes of audio) takes only **0.9–5.8 s**, an RTF of **0.0005–0.0033**; on an RTX 4060 Ti it takes **6–43 s**. See [Benchmark](#benchmark).
 
 The project is ported from the GPT-SoVITS support in [SGLang-Omni](https://github.com/sgl-project/sglang-omni), with the SGLang dependency removed: the PyTorch model and engine come from [#5263](https://github.com/sgl-project/sglang-omni/pull/5263), the NVIDIA compute overlap and batching from [#5409](https://github.com/sgl-project/sglang-omni/pull/5409), and the MLX runtime from [#5343](https://github.com/sgl-project/sglang-omni/pull/5343).
 
@@ -41,7 +41,7 @@ The installation also downloads the compiled CUDA kernels (1.3 MB) from this rep
 
 `jieba_fast` and `opencc` are compiled from source, so Windows requires the Microsoft C++ Build Tools and CMake.
 
-On Linux with an SM80 or SM90 GPU, the `fa3` extra enables FlashAttention-3 for BERT and the V5 flow model. It installs the flash-attn-3 wheel published by PyTorch from the same index:
+On Linux with an SM80 or SM90 GPU, the `fa3` extra enables FlashAttention-3 for BERT, and for the V5 flow model when the CUDA kernels are disabled. It installs the flash-attn-3 wheel published by PyTorch from the same index:
 
 ```bash
 uv pip install -e .[fa3]
@@ -95,42 +95,127 @@ mini-gpt-sovits --model my-voice
 
 ## Benchmark
 
-Tested on a single H100 80GB. C is the number of concurrent requests, each on its own connection. sglang-omni and Mini receive 48, 96, 192 and 1,024 WAV requests at C1, C8, C32 and C128; the original receives 24, 48, 96 and 384.
+Each GPU ran a single server.
 
-### Concurrent throughput (WAV)
+- **Concurrent requests**: C1 to C128 are 1 to 128 concurrent WAV requests at the default settings, in seconds of audio generated per second. Startup time runs from process start until the server accepts requests; peak memory is the maximum GPU memory in use during the whole run.
+- **Streaming**: one PCM request at a time, with `--max-rows 128` and `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`. TTFB is the time from sending the request to receiving the first audio chunk. The short prompt is a single sentence; 1k and 10k are Chinese documents of 1,000 and 10,000 characters. RTF is the total time divided by the audio length. At the default 32 rows, the 10k document takes 5–26% longer with V2 Pro and V2 ProPlus and up to 7% longer with V5; the other columns differ by at most about 8%.
 
-Seconds of audio generated per second, original → sglang-omni → Mini. The last column is Mini's throughput as a multiple of the original's.
+### H200
 
-| Model | C1 | C8 | C32 | C128 | C128 P95 latency | Mini vs original (C1 / C128) |
+Concurrent requests:
+
+| Model | C1 | C8 | C32 | C128 | C128 P95 latency ms | Startup s | Peak memory GiB |
+|:---|---:|---:|---:|---:|---:|---:|---:|
+| V2 Pro | 176 | 738 | 1,136 | 1,377 | 503 | 11.9 | 9.6 |
+| V2 ProPlus | 173 | 688 | 1,056 | 1,223 | 565 | 13.6 | 10.4 |
+| V5turbo | 141 | 438 | 665 | 721 | 960 | 13.6 | 11.1 |
+| V5dev | 102 | 224 | 285 | 295 | 2,473 | 12.7 | 12.2 |
+
+Streaming:
+
+| Model | Short TTFB ms | 1k TTFB ms | 1k total s | 10k TTFB ms | 10k total s | 10k RTF |
 |:---|---:|---:|---:|---:|---:|---:|
-| V2 Pro | 4.9 → 75.6 → 79.6× | 5.4 → 300.8 → 331.0× | 6.1 → 563.3 → 619.2× | 6.1 → 732.5 → 772.9× | 107.2 s → 983 ms → 905 ms | 16× / **127×** |
-| V2 ProPlus | 4.5 → 73.6 → 80.7× | 5.0 → 284.7 → 330.6× | 5.9 → 496.6 → 581.1× | 5.9 → 629.6 → 686.1× | 110.5 s → 1,134 ms → 1,010 ms | 18× / **116×** |
-| V5turbo | 4.5 → 66.3 → 65.8× | 5.1 → 217.4 → 208.5× | 5.6 → 340.4 → 334.7× | 5.7 → 378.1 → 357.9× | 113.7 s → 1,847 ms → 1,963 ms | 14× / **62×** |
-| V5dev | 2.7 → 46.9 → 50.4× | 2.9 → 98.5 → 106.5× | 3.1 → 130.6 → 138.2× | 2.7 → 132.5 → 139.7× | 252.5 s → 5,016 ms → 4,695 ms | 19× / **51×** |
+| V2 Pro | 18.4 | 27.8 | 0.162 | 32.9 | 0.87 | 0.00049 |
+| V2 ProPlus | 18.6 | 28.9 | 0.178 | 33.6 | 1.02 | 0.00058 |
+| V5turbo | 24.5 | 33.7 | 0.283 | 38.7 | 2.04 | 0.0012 |
+| V5dev | 33.2 | 44.5 | 0.666 | 49.8 | 5.79 | 0.0033 |
 
-### Single-request streaming (PCM16)
+<details>
+<summary><b>RTX 5090</b></summary>
 
-Median of repeated runs, original → sglang-omni → Mini. TTFB is the time from sending the request to receiving the first audio chunk. The short prompt is a single sentence; 1k and 10k are Chinese documents of 1,000 and 10,000 characters. The last column is Mini's speed in completing the 1k and 10k documents as a multiple of the original's.
+Concurrent requests:
 
-| Model | Short TTFB ms | 1k TTFB ms | 1k total s | 10k TTFB ms | 10k total s | Mini vs original (1k / 10k total) |
+| Model | C1 | C8 | C32 | C128 | C128 P95 latency ms | Startup s | Peak memory GiB |
+|:---|---:|---:|---:|---:|---:|---:|---:|
+| V2 Pro | 179 | 576 | 921 | 1,007 | 790 | 7.3 | 9.6 |
+| V2 ProPlus | 171 | 536 | 796 | 861 | 896 | 7.4 | 10.5 |
+| V5turbo | 120 | 284 | 425 | 441 | 1,569 | 7.4 | 10.8 |
+| V5dev | 75 | 132 | 164 | 169 | 4,352 | 7.6 | 11.8 |
+
+Streaming:
+
+| Model | Short TTFB ms | 1k TTFB ms | 1k total s | 10k TTFB ms | 10k total s | 10k RTF |
 |:---|---:|---:|---:|---:|---:|---:|
-| V2 Pro | 1,159 → 43.3 → 38.6 | 1,212 → 61.6 → 58.8 | 3.57 → 0.28 → 0.29 | 1,113 → 74.4 → 66.7 | 45.6 → 1.80 → 1.80 | 12× / 25× |
-| V2 ProPlus | 1,213 → 45.0 → 38.3 | 1,192 → 63.5 → 58.9 | 3.57 → 0.33 → 0.32 | 1,276 → 71.8 → 66.8 | 76.4 → 2.12 → 2.10 | 11× / 36× |
-| V5turbo | 1,154 → 48.2 → 47.1 | 3,830 → 69.0 → 68.0 | 10.5 → 0.51 → 0.52 | 3,845 → 73.4 → 76.1 | 107.3 → 3.84 → 3.89 | 20× / 28× |
-| V5dev | 1,827 → 70.0 → 62.2 | 31,348 → 92.5 → 85.0 | 78.3 → 1.16 → 1.12 | 29,969 → 100.4 → 93.1 | 744.3 → 9.95 → 9.78 | 70× / 76× |
+| V2 Pro | 19.6 | 27.4 | 0.190 | 29.9 | 1.20 | 0.00068 |
+| V2 ProPlus | 20.4 | 28.2 | 0.217 | 31.4 | 1.50 | 0.00085 |
+| V5turbo | 30.1 | 38.7 | 0.400 | 41.5 | 3.32 | 0.0019 |
+| V5dev | 46.9 | 61.3 | 1.093 | 65.2 | 10.16 | 0.0058 |
 
-### Startup time and memory
+</details>
 
-Original → sglang-omni → Mini. Startup time runs from process start until the server accepts requests; peak memory is the maximum GPU memory in use during the whole run.
+<details>
+<summary><b>RTX 4090</b></summary>
 
-| Model | Startup s | Peak memory MiB |
-|:---|---:|---:|
-| V2 Pro | 15.6 → 81.1 → 21.5 | 9,789 → 10,387 → 10,397 |
-| V2 ProPlus | 15.0 → 82.0 → 18.5 | 10,405 → 11,653 → 11,611 |
-| V5turbo | 14.0 → 77.5 → 22.2 | 9,383 → 10,971 → 10,991 |
-| V5dev | 13.2 → 84.8 → 15.6 | 9,387 → 11,181 → 11,205 |
+Concurrent requests:
 
-### Apple Silicon (M4 MacBook Air)
+| Model | C1 | C8 | C32 | C128 | C128 P95 latency ms | Startup s | Peak memory GiB |
+|:---|---:|---:|---:|---:|---:|---:|---:|
+| V2 Pro | 94 | 398 | 637 | 677 | 1,241 | 17.0 | 9.1 |
+| V2 ProPlus | 91 | 369 | 527 | 589 | 1,297 | 13.2 | 10.0 |
+| V5turbo | 75 | 237 | 335 | 354 | 1,971 | 13.7 | 10.2 |
+| V5dev | 53 | 107 | 128 | 131 | 5,593 | 16.0 | 11.4 |
+
+Streaming:
+
+| Model | Short TTFB ms | 1k TTFB ms | 1k total s | 10k TTFB ms | 10k total s | 10k RTF |
+|:---|---:|---:|---:|---:|---:|---:|
+| V2 Pro | 30.8 | 49.0 | 0.312 | 54.8 | 2.01 | 0.0011 |
+| V2 ProPlus | 32.5 | 50.5 | 0.362 | 57.0 | 2.39 | 0.0014 |
+| V5turbo | 41.0 | 60.0 | 0.578 | 66.0 | 4.56 | 0.0026 |
+| V5dev | 60.8 | 86.6 | 1.449 | 93.4 | 12.99 | 0.0074 |
+
+V5dev streams were measured at the default 32 rows.
+
+</details>
+
+<details>
+<summary><b>RTX 5060 Ti 16 GB</b></summary>
+
+Concurrent requests:
+
+| Model | C1 | C8 | C32 | C128 | C128 P95 latency ms | Startup s | Peak memory GiB |
+|:---|---:|---:|---:|---:|---:|---:|---:|
+| V2 Pro | 64 | 223 | 296 | 304 | 2,561 | 17.1 | 9.2 |
+| V2 ProPlus | 61 | 193 | 245 | 251 | 3,003 | 17.0 | 10.1 |
+| V5turbo | 48 | 115 | 135 | 138 | 5,024 | 16.8 | 10.3 |
+| V5dev | 29 | 44 | 46 | 47 | 15,538 | 16.7 | 11.4 |
+
+Streaming:
+
+| Model | Short TTFB ms | 1k TTFB ms | 1k total s | 10k TTFB ms | 10k total s | 10k RTF |
+|:---|---:|---:|---:|---:|---:|---:|
+| V2 Pro | 46.0 | 78.0 | 0.597 | 84.0 | 4.39 | 0.0025 |
+| V2 ProPlus | 48.6 | 80.3 | 0.720 | 87.2 | 5.57 | 0.0032 |
+| V5turbo | 62.6 | 100.7 | 1.327 | 107.3 | 11.57 | 0.0066 |
+| V5dev | 109.8 | 172.3 | 3.894 | 189.2 | 36.93 | 0.021 |
+
+</details>
+
+<details>
+<summary><b>RTX 4060 Ti 16 GB</b></summary>
+
+Concurrent requests:
+
+| Model | C1 | C8 | C32 | C128 | C128 P95 latency ms | Startup s | Peak memory GiB |
+|:---|---:|---:|---:|---:|---:|---:|---:|
+| V2 Pro | 44 | 160 | 218 | 226 | 3,222 | 9.2 | 8.8 |
+| V2 ProPlus | 42 | 141 | 188 | 188 | 4,039 | 9.2 | 9.9 |
+| V5turbo | 36 | 90 | 107 | 109 | 6,344 | 9.4 | 10.0 |
+| V5dev | 23 | 37 | 38 | 39 | 18,972 | 9.8 | 11.1 |
+
+Streaming:
+
+| Model | Short TTFB ms | 1k TTFB ms | 1k total s | 10k TTFB ms | 10k total s | 10k RTF |
+|:---|---:|---:|---:|---:|---:|---:|
+| V2 Pro | 66.5 | 110.5 | 0.830 | 114.3 | 5.95 | 0.0034 |
+| V2 ProPlus | 69.1 | 115.1 | 0.977 | 119.7 | 7.40 | 0.0042 |
+| V5turbo | 83.4 | 132.2 | 1.651 | 137.7 | 14.18 | 0.0081 |
+| V5dev | 128.0 | 209.7 | 4.580 | 214.2 | 43.18 | 0.025 |
+
+</details>
+
+<details>
+<summary><b>Apple Silicon (M4 MacBook Air)</b></summary>
 
 250-token prompt, 100 decoding steps.
 
@@ -151,9 +236,11 @@ End to end:
 | V5turbo | 0.66 s | 0.50 s | 24.3 s | 0.138 | 2.4 GiB |
 | V5dev | 1.76 s | 1.47 s | 82.0 s | 0.466 | 2.4 GiB |
 
+</details>
+
 ## Notes
 
-- `--torch-compile` compiles the decoder's final LayerNorm and the top-p sampler with torch.compile. On an H100 it speeds up top-p requests by 2–9% and default sampling by less than 3%, but adds 4–6 s to startup, so it is disabled by default.
+- `--torch-compile` compiles the decoder's final LayerNorm and the top-p sampler with torch.compile. The gain is small and startup takes 4–6 s longer, so it is disabled by default.
 - `--max-rows` sets how many sentences decode at once, 32 by default. They share one KV cache, and sentences that do not fit wait. A token takes 48 KB: the cache is 2.3 GiB for 32 rows and at most 6 GiB for more, less when the GPU is short of memory. `--kv-cache-tokens` sets its size directly.
 - If Triton fails to compile, set `MINI_GPT_SOVITS_DISABLE_TRITON=1` to use the pure PyTorch implementation, which is several times slower.
 - On GeForce RTX 30, 40 and 50 series, A100, H100 and H200 GPUs, most of the text-to-semantic model and all SoVITS models run on the CUDA kernels in `mini_gpt_sovits/cuda_kernels`. They are written with [CUTLASS](https://github.com/NVIDIA/cutlass). The installation downloads them compiled. If that fails, or if you change a `.cu` file, the server compiles the missing kernels when it needs them, with the compiler that comes with PyTorch; this takes 10–20 s on 8 CPU cores after a 44 MB download. To compile them during the installation instead, install PyTorch and setuptools first and add `--no-build-isolation`. If they fail to compile or load, set `MINI_GPT_SOVITS_DISABLE_CUDA_KERNELS=1` to use the Triton path, as every other GPU does. `python packaging/compile_kernels.py` compiles them for every GPU ahead of time. `python packaging/tune_kernels.py` times both paths on your GPU.
