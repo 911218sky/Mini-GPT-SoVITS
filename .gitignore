@@ -36,3 +36,11 @@ compile_commands.json
 .idea/
 *.swp
 .DS_Store
+
+# Novel TTS local assets (weights/models stay on local machine)
+models/
+novel_tts/output/
+*.log
+*.ckpt
+*.pth
+*.safetensors
