@@ -40,15 +40,12 @@ from mini_gpt_sovits.vocoder import AudioSink, SpeechJob, Vocoder, load_sovits_c
 
 logger = logging.getLogger(__name__)
 
-DTYPES = {"float32": torch.float32, "float16": torch.float16, "bfloat16": torch.bfloat16}
-
 
 @dataclass(kw_only=True)
 class PipelineOptions:
     """Serving settings; the defaults are the ones measured on H200 for 32 concurrent rows."""
 
     device: str = "cuda"
-    dtype: str = "float16"
     # note (XXXXRT666): 32 rows of 1536 positions use about 2.25 GiB of FP16 KV cache.
     max_rows: int = 32
     context_length: int = 1536
@@ -95,7 +92,8 @@ class Pipeline:
         else:
             pass
         self.device = device
-        dtype = DTYPES[options.dtype]
+        # note (XXXXRT666): the kernels and the captured graphs are float16 only.
+        dtype = torch.float16
         checkpoint = resolve_checkpoint(model_path, hub)
         self.checkpoint = checkpoint
         sovits_config = load_sovits_config(checkpoint)
@@ -120,12 +118,7 @@ class Pipeline:
             reference_cache=options.reference_cache,
         )
         stream = self.preprocessor.stream
-        if (
-            stream is not None
-            and options.cuda_graphs
-            and dtype == torch.float16
-            and torch.cuda.get_device_capability(device)[0] >= 8
-        ):
+        if stream is not None and options.cuda_graphs and torch.cuda.get_device_capability(device)[0] >= 8:
             # note (XXXXRT666): the single frontend thread consumes each replay before reusing the shared graph pool.
             pool = torch.cuda.graph_pool_handle()
             if reference_encoder.speaker_encoder is not None:

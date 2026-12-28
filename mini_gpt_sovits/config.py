@@ -3,8 +3,6 @@
 
 from __future__ import annotations
 
-from typing import Literal
-
 from mini_gpt_sovits.sovits.config import SoVITSVersion
 
 
@@ -17,5 +15,3 @@ DEFAULT_BLOCK_CACHE_WARMUP_STEPS = 8
 CUDA_V5DEV_FLOW_STEPS = 16
 CUDA_V5DEV_CACHE_THRESHOLD = 0.05
 CUDA_V5DEV_CACHE_WARMUP_STEPS = 1
-ModelDtype = Literal["float32", "float16", "bfloat16"]
-DTYPES = {"float32": "float32", "float16": "float16", "bfloat16": "bfloat16"}
