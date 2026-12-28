@@ -38,6 +38,8 @@ MIN_REFERENCE_SECONDS = 3.0
 MAX_REFERENCE_SECONDS = 10.0
 # note (XXXXRT666): a long silent tail can make the semantic model stop before speech. Keep 10 ms at HuBERT's input rate.
 HUBERT_TRAILING_SILENCE_SAMPLES = HUBERT_SAMPLE_RATE * 10 // 1000
+# One graph per exact length for common 4–5.3 s clips. Padding changes the reference semantic ids.
+HUBERT_GRAPH_FRAMES = range(200, 264)
 # note (XXXXRT666): a sinc kernel holds about (source / gcd) * (target / gcd) weights; 11025 Hz, the costliest standard rate, needs 564480
 MAX_SINC_KERNEL_WEIGHTS = 1 << 20
 # note (XXXXRT666): the HuBERT input gets the sharper kaiser_best low-pass (64 zero crossings, this rolloff); torchaudio's default Kaiser beta is already its beta
@@ -63,6 +65,13 @@ def hubert_resampler(source_rate: int, device: torch.device) -> torchaudio.trans
         lowpass_filter_width=HUBERT_LOWPASS_FILTER_WIDTH,
         rolloff=HUBERT_ROLLOFF,
     ).to(device)
+
+
+@dataclass(kw_only=True)
+class HubertGraph:
+    inputs: torch.Tensor
+    hidden_states: torch.Tensor
+    graph: torch.cuda.CUDAGraph
 
 
 @dataclass(kw_only=True)
@@ -96,6 +105,7 @@ class ReferenceEncoder:
         else:
             pass
         self.hubert = hubert
+        self.hubert_graphs: dict[int, HubertGraph] = {}
         self.semantic_codec = semantic_codec
         self.sovits_config = sovits_config
         self.speaker_encoder = speaker_encoder
@@ -140,6 +150,41 @@ class ReferenceEncoder:
             device=device,
         )
 
+    @torch.no_grad()
+    @CUDNN_ATTENTION_OFF
+    def capture_graphs(self, stream: torch.cuda.Stream, pool: torch.cuda._POOL_HANDLE) -> None:
+        """Capture the reference models on the serial frontend stream."""
+        if self.speaker_encoder is not None:
+            self.speaker_encoder.capture_graphs(stream, pool)
+        self.hubert_graphs.clear()
+        with torch.cuda.stream(stream):
+            # All lengths share the same input storage. Capture the largest workspace first.
+            buffer = torch.zeros(
+                (1, HUBERT_GRAPH_FRAMES[-1], self.hubert.config.hidden_size),
+                device=self.device,
+                dtype=self.hubert.dtype,
+            )
+            for frames in reversed(HUBERT_GRAPH_FRAMES):
+                inputs = buffer[:, :frames]
+                self.hubert.encoder(inputs)
+                graph = torch.cuda.CUDAGraph()
+                with torch.cuda.graph(graph, stream=stream, pool=pool, capture_error_mode="thread_local"):
+                    hidden = self.hubert.encoder(inputs).last_hidden_state
+                self.hubert_graphs[frames] = HubertGraph(inputs=inputs, hidden_states=hidden, graph=graph)
+
+    def hubert_features(self, waveform: torch.Tensor) -> torch.Tensor:
+        if not self.hubert_graphs:
+            return self.hubert(waveform).last_hidden_state
+        # Keep the convolutions and their time-dependent normalization at the original sample length.
+        features = self.hubert.feature_extractor(waveform).transpose(1, 2)
+        inputs = self.hubert.feature_projection(features)
+        captured = self.hubert_graphs.get(inputs.shape[1])
+        if captured is None:
+            return self.hubert.encoder(inputs).last_hidden_state
+        captured.inputs.copy_(inputs)
+        captured.graph.replay()
+        return captured.hidden_states.clone()
+
     @CUDNN_ATTENTION_OFF
     @torch.no_grad()
     def encode(self, waveform: torch.Tensor, sample_rate: int) -> ReferenceFeatures:
@@ -165,7 +210,7 @@ class ReferenceEncoder:
         else:
             pass
 
-        audio = waveform.to(device=self.device, dtype=torch.float32)
+        audio = waveform.to(device=self.device, dtype=torch.float32, non_blocking=True)
         if audio.ndim == 1:
             audio = audio.unsqueeze(0)
         else:
@@ -174,7 +219,7 @@ class ReferenceEncoder:
         hubert_audio = hubert_resampler(sample_rate, self.device)(audio)
         silence = torch.zeros(1, HUBERT_TRAILING_SILENCE_SAMPLES, device=self.device)
         hubert_input = torch.cat([hubert_audio, silence], dim=1)
-        hubert_features = self.hubert(hubert_input.to(self.hubert.dtype)).last_hidden_state.transpose(1, 2)
+        hubert_features = self.hubert_features(hubert_input.to(self.hubert.dtype)).transpose(1, 2)
         prompt_semantic_ids = self.semantic_codec.extract_latent(hubert_features)[0, 0]
 
         sovits_audio = windowed_sinc_resampler(sample_rate, reference_sample_rate, self.device)(audio)

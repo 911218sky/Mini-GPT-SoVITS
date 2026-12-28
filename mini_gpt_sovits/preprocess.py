@@ -270,6 +270,7 @@ class EncodedTexts:
 
     targets: list[FrontendResult]
     features: torch.Tensor
+    prompt: PromptFeatures | None = None
 
 
 class GPTSoVITSPreprocessor:
@@ -317,12 +318,15 @@ class GPTSoVITSPreprocessor:
             bert_features=self.bert_encoder.phone_features(prompt.segments),
         )
 
-    def prompt_features(self, prompt_text: str) -> PromptFeatures:
+    def prompt_features(self, prompt_text: str, encoded: PromptFeatures | None = None) -> PromptFeatures:
+        def compute() -> PromptFeatures:
+            return encoded if encoded is not None else self.encode_prompt(prompt_text)
+
         if self.prompt_cache is None:
-            return self.encode_prompt(prompt_text)
+            return compute()
         else:
             # note (XXXXRT666): the preprocessor only concatenates the cached features into new tensors, so a hit needs no copy
-            return self.prompt_cache.get_or_compute(prompt_text, lambda: self.encode_prompt(prompt_text))
+            return self.prompt_cache.get_or_compute(prompt_text, compute)
 
     def reference_features(self, reference_audio: ReferenceAudio) -> ReferenceFeatures:
         if self.reference_cache is None:
@@ -344,6 +348,23 @@ class GPTSoVITSPreprocessor:
         targets = self.frontend.process_batch(texts, language)
         segments = [segment for target in targets for segment in target.segments]
         return EncodedTexts(targets, self.bert_encoder.phone_features(segments))
+
+    def encode_waiting_prompts(self, texts: list[str]) -> dict[str, PromptFeatures]:
+        """Batch distinct uncached transcripts on the frontend thread."""
+        unique = dict.fromkeys(texts)
+        if len(unique) < 2:
+            return {}
+        cache = self.prompt_cache
+        missing = [text for text in unique if cache is None or cache.cache.get(text) is None]
+        if len(missing) < 2:
+            return {}
+        batch = self.encode_texts([self.frontend.prepare_prompt_text(t) for t in missing], PROMPT_LANGUAGE)
+        lengths = [len(t.phone_ids) for t in batch.targets]
+        # Each cache entry must own its storage so one long-lived voice cannot retain the entire batch.
+        return {
+            text: PromptFeatures(phone_ids=tuple(target.phone_ids), bert_features=features.clone())
+            for text, target, features in zip(missing, batch.targets, batch.features.split(lengths, dim=1), strict=True)
+        }
 
     def encode_waiting(self, requests: list[GPTSoVITSRequest]) -> list[EncodedTexts | None]:
         """Encode queued texts together by language. None leaves a request to prepare_batches."""
@@ -367,6 +388,7 @@ class GPTSoVITSPreprocessor:
             else:
                 pass
             try:
+                prompts = self.encode_waiting_prompts([requests[i].prompt_text for i in group])
                 together = self.encode_texts([text for texts in group.values() for text in texts], language)
             except Exception:
                 logger.exception("Encoding %d requests together failed; encoding them one by one", len(group))
@@ -375,7 +397,11 @@ class GPTSoVITSPreprocessor:
             for index, texts in group.items():
                 targets = together.targets[first_target : first_target + len(texts)]
                 phones = sum(len(target.phone_ids) for target in targets)
-                encoded[index] = EncodedTexts(targets, together.features[:, first_phone : first_phone + phones])
+                encoded[index] = EncodedTexts(
+                    targets,
+                    together.features[:, first_phone : first_phone + phones],
+                    prompts.get(requests[index].prompt_text),
+                )
                 first_target += len(texts)
                 first_phone += phones
         return encoded
@@ -450,7 +476,7 @@ class GPTSoVITSPreprocessor:
         """The request's state; with stream_first and a long document, first a copy holding just the first sentence, then the full state once the rest are ready."""
         # note (XXXXRT666): the frontend, BERT, the audio decoder and the reference encoder reject text and clips they cannot use with ValueError
         try:
-            prompt = self.prompt_features(request.prompt_text)
+            prompt = self.prompt_features(request.prompt_text, encoded.prompt if encoded is not None else None)
             texts = self.target_texts(request) if encoded is None else []
             reference = self.reference_features(
                 ReferenceAudio(

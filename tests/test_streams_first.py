@@ -11,8 +11,9 @@ import torch
 
 from mini_gpt_sovits.frontend.text_frontend import TextFrontend
 from mini_gpt_sovits.pipeline import FrontendWork, Pipeline
-from mini_gpt_sovits.preprocess import EncodedTexts, GPTSoVITSPreprocessor, parse_request
+from mini_gpt_sovits.preprocess import EncodedTexts, GPTSoVITSPreprocessor, PromptFeatures, parse_request
 from mini_gpt_sovits.t2s.engine import TextToSemanticEngine
+from mini_gpt_sovits.utils.lru_cache import ComputeOnceCache
 
 
 def test_streams_and_resumed_documents_do_not_wait_for_the_texts_of_later_requests() -> None:
@@ -65,3 +66,57 @@ def test_the_engine_rests_behind_the_vocoder_only_without_streams(place: str) ->
     getattr(engine, place)[0] = wav
     engine.running.append(wav)
     assert not engine.should_rest()
+
+
+@pytest.mark.parametrize("cached", [True, False])
+def test_only_missing_transcripts_are_batched_and_split_by_phone_count(cached: bool) -> None:
+    processor: Any = object.__new__(GPTSoVITSPreprocessor)
+    processor.frontend = TextFrontend
+    processor.prompt_cache = ComputeOnceCache(max_items=4, max_bytes=1024) if cached else None
+    calls = []
+
+    def encode(texts, language):
+        calls.append((texts, language))
+        targets = [SimpleNamespace(phone_ids=[ord(c) for c in text]) for text in texts]
+        return EncodedTexts(targets, torch.tensor([[x for t in targets for x in t.phone_ids]]))
+
+    processor.encode_texts = encode
+    hit = PromptFeatures(phone_ids=(1,), bert_features=torch.ones(1, 1))
+    if cached:
+        processor.prompt_cache.get_or_compute("旧", lambda: hit)
+    prompts = ["甲", "乙丙", "甲", "旧"]
+    requests = [
+        parse_request({"ref_audio": "ref.wav", "ref_text": text, "input": "hello", "language": "English"}, "v2Pro")
+        for text in prompts
+    ]
+    encoded = processor.encode_waiting(requests)
+    assert calls[0] == (["甲。", "乙丙。"] + ([] if cached else ["旧。"]), "zh")
+    assert len(calls) == 2 and calls[1][1] == "en"
+    features = [processor.prompt_features(t, e.prompt) for t, e in zip(prompts, encoded, strict=True)]
+    assert features[0] is features[2]
+    assert features[0].phone_ids == (ord("甲"), ord("。"))
+    assert features[1].bert_features.tolist() == [[ord(c) for c in "乙丙。"]]
+    assert features[0].bert_features.untyped_storage().nbytes() == features[0].bert_features.nbytes
+    if cached:
+        assert features[3] is hit
+        assert processor.prompt_features("甲") is features[0]
+        processor.encode_waiting(requests)
+        assert len(calls) == 3 and calls[-1][1] == "en"
+
+
+def test_invalid_transcript_leaves_requests_to_individual_processing() -> None:
+    processor: Any = object.__new__(GPTSoVITSPreprocessor)
+    processor.frontend = TextFrontend
+    processor.prompt_cache = None
+    body = {"ref_audio": "ref.wav", "input": "你好。", "stream": True}
+    requests = [parse_request(body | {"ref_text": text}, "v2Pro") for text in ("参考。", "仮名かな")]
+
+    calls = []
+
+    def encode(texts, language):
+        calls.append(texts)
+        raise ValueError("Unsupported text")
+
+    processor.encode_texts = encode
+    assert processor.encode_waiting(requests) == [None, None]
+    assert calls == [["参考。", "仮名かな。"]]

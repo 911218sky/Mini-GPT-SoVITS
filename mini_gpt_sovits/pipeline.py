@@ -117,10 +117,7 @@ class Pipeline:
         if stream is not None and options.cuda_graphs and torch.cuda.get_device_capability(device)[0] >= 8:
             # note (XXXXRT666): the single frontend thread consumes each replay before reusing the shared graph pool.
             pool = torch.cuda.graph_pool_handle()
-            if reference_encoder.speaker_encoder is not None:
-                reference_encoder.speaker_encoder.capture_graphs(stream, pool)
-            else:
-                pass
+            reference_encoder.capture_graphs(stream, pool)
             if bert_encoder.fast_encoder is not None:
                 bert_encoder.fast_encoder.capture_graphs(stream, pool)
             else:
