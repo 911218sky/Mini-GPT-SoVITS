@@ -346,16 +346,18 @@ class GPTSoVITSPreprocessor:
         return EncodedTexts(targets, self.bert_encoder.phone_features(segments))
 
     def encode_waiting(self, requests: list[GPTSoVITSRequest]) -> list[EncodedTexts | None]:
-        """Pass the texts of waiting requests through the BERT models together. None leaves a request to prepare_batches: it streams, nothing else waits in its language, or its text has an error to report."""
+        """Encode queued texts together by language. None leaves a request to prepare_batches."""
         encoded: list[EncodedTexts | None] = [None] * len(requests)
+        if len(requests) < 2:
+            return encoded
         groups: dict[FrontendLanguage, dict[int, list[str]]] = {}
         for index, request in enumerate(requests):
-            if request.stream:
-                continue
-            else:
-                pass
             try:
-                groups.setdefault(request.language, {})[index] = self.target_texts(request)
+                texts = self.target_texts(request)
+                # Leave long streams and everything behind them on the first-sentence path.
+                if request.stream and len(texts) > SMALL_DOCUMENT_SENTENCES:
+                    break
+                groups.setdefault(request.language, {})[index] = texts
             except Exception:
                 # note (XXXXRT666): prepare_batches meets the same error and fails only this request.
                 pass

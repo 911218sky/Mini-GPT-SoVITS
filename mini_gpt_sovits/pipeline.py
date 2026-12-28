@@ -75,10 +75,6 @@ class FrontendWork:
     request_id: str
     work: Iterator[GPTSoVITSState] | None = None
 
-    @property
-    def shares_encoding(self) -> bool:
-        return self.work is None and not self.request.stream
-
 
 class Pipeline:
     """Load every model of a GPT-SoVITS checkpoint and serve speech requests; submit is thread-safe."""
@@ -216,8 +212,8 @@ class Pipeline:
                     break
                 else:
                     waiting.append(following)
-            # note (XXXXRT666): the texts of later requests would delay the first audio of a stream and the rest of a streamed document
-            for _, group in groupby(waiting, key=attrgetter("shares_encoding")):
+            # Only fresh requests of the same kind share encoding. A resumed document has its own iterator.
+            for _, group in groupby(waiting, key=attrgetter("request.stream", "work")):
                 self.prepare_waiting([work for work in group if not work.sink.cancelled])
             if stopping:
                 break
