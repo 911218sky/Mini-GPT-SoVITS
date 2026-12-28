@@ -17,6 +17,7 @@ from dataclasses import fields
 from typing import Any, Literal
 
 import numpy as np
+import torch
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -34,6 +35,8 @@ OUTCOME_SECONDS = 600
 MAX_OUTCOMES = 4096
 WARMUP_TONE_HZ = 220.0
 WARMUP_SAMPLE_RATE = 16000
+# note (XXXXRT666): PyTorch opens a thread for every CPU it sees, in a container often the whole host's: 255 threads on a quota of 17.5 CPUs took 115 s to start, 2 or 16 threads 13 s.
+MAX_CPU_THREADS = 8
 
 SinkEvent = (
     tuple[Literal["audio"], np.ndarray]
@@ -328,6 +331,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     logging.basicConfig(level=args.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     options = PipelineOptions(**{field.name: getattr(args, field.name) for field in fields(PipelineOptions)})
+    torch.set_num_threads(min(torch.get_num_threads(), MAX_CPU_THREADS))
     pipeline = Pipeline(args.model, options, hub=args.hub)
     app = create_app(pipeline)
     if args.webui:
