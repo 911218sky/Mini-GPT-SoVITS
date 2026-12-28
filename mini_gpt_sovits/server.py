@@ -122,7 +122,8 @@ def warmup_body() -> dict[str, object]:
         "language": "Chinese",
         "ref_audio": "data:audio/wav;base64," + base64.b64encode(wav).decode(),
         "ref_text": "一段提示音。",
-        "max_new_tokens": 32,
+        # note (XXXXRT666): 8 tokens give V2 16 frames, below the 32-frame graph cutoff. This warms the Triton kernels for clipped tails.
+        "max_new_tokens": 8,
         "seed": 0,
     }
 
